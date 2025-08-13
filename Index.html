@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gemini ChatGPT Clone</title>
+<style>
+    body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        display: flex;
+        height: 100vh;
+        background: #ffffff;
+        color: #000;
+        transition: background 0.3s, color 0.3s;
+    }
+    body.dark {
+        background: #212121;
+        color: #f5f5f5;
+    }
+    .sidebar {
+        width: 250px;
+        background: #f4f4f4;
+        padding: 10px;
+        border-right: 1px solid #ddd;
+        display: flex;
+        flex-direction: column;
+        transition: background 0.3s;
+    }
+    body.dark .sidebar {
+        background: #2c2c2c;
+    }
+    .sidebar button {
+        padding: 10px;
+        margin-bottom: 5px;
+        border: none;
+        background: #10a37f;
+        color: white;
+        cursor: pointer;
+        border-radius: 5px;
+    }
+    .chat-container {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+    }
+    .messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 20px;
+    }
+    .message {
+        max-width: 80%;
+        padding: 10px 15px;
+        border-radius: 10px;
+        margin-bottom: 10px;
+        white-space: pre-wrap;
+    }
+    .user {
+        background: #10a37f;
+        color: white;
+        align-self: flex-end;
+        border-bottom-right-radius: 0;
+    }
+    .bot {
+        background: #e5e5e5;
+        color: black;
+        align-self: flex-start;
+        border-bottom-left-radius: 0;
+    }
+    body.dark .bot {
+        background: #3a3a3a;
+        color: white;
+    }
+    .input-area {
+        display: flex;
+        padding: 10px;
+        border-top: 1px solid #ddd;
+    }
+    .input-area input {
+        flex: 1;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 20px;
+        margin-right: 5px;
+    }
+    .input-area button {
+        padding: 10px;
+        border: none;
+        background: #10a37f;
+        color: white;
+        border-radius: 50%;
+        cursor: pointer;
+    }
+    .input-area input[type="file"] {
+        display: none;
+    }
+</style>
+</head>
+<body>
+    <div class="sidebar">
+        <button onclick="newChat()">+ Cuộc trò chuyện mới</button>
+        <button onclick="toggleTheme()">🌙 Chuyển chế độ</button>
+    </div>
+    <div class="chat-container">
+        <div class="messages" id="messages"></div>
+        <div class="input-area">
+            <label for="imageUpload">📎</label>
+            <input type="file" id="imageUpload" accept="image/*">
+            <input type="text" id="userInput" placeholder="Nhập tin nhắn...">
+            <button onclick="sendMessage()">➡</button>
+        </div>
+    </div>
+
+<script>
+const API_KEY = "AIzaSyCLKiw0G4_z8OxZDL9OYu99jZh7qVWvZ6k";
+const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=" + API_KEY;
+const IMAGE_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-vision:generateContent?key=" + API_KEY;
+const CREATE_IMAGE_URL = "https://generativelanguage.googleapis.com/v1beta/models/imagegeneration:generate?key=" + API_KEY;
+
+function appendMessage(text, sender) {
+    const msg = document.createElement("div");
+    msg.className = "message " + sender;
+    msg.innerText = text;
+    document.getElementById("messages").appendChild(msg);
+    msg.scrollIntoView({ behavior: "smooth" });
+}
+
+function newChat() {
+    document.getElementById("messages").innerHTML = "";
+}
+
+function toggleTheme() {
+    document.body.classList.toggle("dark");
+}
+
+async function sendMessage() {
+    const input = document.getElementById("userInput");
+    const fileInput = document.getElementById("imageUpload");
+    const text = input.value.trim();
+    const file = fileInput.files[0];
+
+    if (!text && !file) return;
+
+    appendMessage(text || "[Đang gửi ảnh...]", "user");
+    input.value = "";
+    fileInput.value = "";
+
+    try {
+        let response;
+        if (file) {
+            const base64 = await toBase64(file);
+            response = await fetch(IMAGE_API_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [
+                            { text: text || "Phân tích ảnh này" },
+                            { inline_data: { mime_type: file.type, data: base64.split(",")[1] } }
+                        ]
+                    }]
+                })
+            });
+        } else if (text.toLowerCase().startsWith("tạo ảnh ")) {
+            response = await fetch(CREATE_IMAGE_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ prompt: text.substring(8) })
+            });
+        } else {
+            response = await fetch(API_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text }] }]
+                })
+            });
+        }
+
+        if (!response.ok) {
+            throw new Error(`Lỗi HTTP ${response.status}`);
+        }
+        const data = await response.json();
+
+        if (text.toLowerCase().startsWith("tạo ảnh ") && data.candidates) {
+            const imgUrl = data.candidates[0]?.content?.parts[0]?.text || "Không tạo được ảnh.";
+            appendMessage(imgUrl, "bot");
+        } else {
+            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "Không có phản hồi từ AI.";
+            appendMessage(reply, "bot");
+        }
+    } catch (err) {
+        appendMessage("❌ Lỗi: " + err.message, "bot");
+    }
+}
+
+function toBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+        reader.readAsDataURL(file);
+    });
+}
+</script>
+</body>
+</html>
